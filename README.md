@@ -253,10 +253,37 @@ Hints are generated taking optimal finger movement into account. You can choose 
   * `colemak-left-hand`
   * `colemak-right-hand`
   * `colemak-homerow`
+  * `engram`
+  * `engram-left-hand`
+  * `engram-right-hand`
+  * `engram-homerow`
   * `dvorak`
   * `dvorak-left-hand`
   * `dvorak-right-hand`
   * `dvorak-homerow`
+
+Whatever the layout, the letters `c`, `i`, `m` and `q` are never used in
+hints, because they clash with other key bindings in **[fingers]** mode:
+<kbd>q</kbd> and <kbd>CTRL</kbd> + <kbd>c</kbd> exit, <kbd>CTRL</kbd> +
+<kbd>i</kbd> is the same key as <kbd>TAB</kbd> and <kbd>CTRL</kbd> +
+<kbd>m</kbd> the same as <kbd>ENTER</kbd>.
+
+## @fingers-alphabet-override
+
+`default: ""`
+
+Letters to build hints from, best keys first, for layouts that are not built
+in. When set it takes precedence over `@fingers-keyboard-layout`.
+
+Only lowercase letters are allowed. As with the built-in layouts, `c`, `i`,
+`m` and `q` are skipped, and so are repeated letters, so the two lines below
+give the same hints. At least two different letters must be left after
+that, otherwise the configuration is rejected.
+
+```
+set -g @fingers-alphabet-override 'cieahtsnbyouldwvgxjkrmfpzq'
+set -g @fingers-alphabet-override 'eahtsnbyouldwvgxjkrfpz'
+```
 
 ## @fingers-show-copied-notification
 
