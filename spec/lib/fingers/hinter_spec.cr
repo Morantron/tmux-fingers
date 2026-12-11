@@ -29,7 +29,41 @@ def generate_lines
   end.join("\n")
 end
 
+def render_hinted_line(input : String, width : Int32, patterns : Array(String))
+  output = TextOutput.new
+
+  hinter = Fingers::Hinter.new(
+    input: [input],
+    width: width,
+    patterns: patterns,
+    state: Fingers::State.new,
+    alphabet: ["a"],
+    output: output,
+  )
+
+  hinter.run
+  output.contents.gsub(/\e\[[0-9;]*m/, "")
+end
+
 describe Fingers::Hinter do
+  it "pads Korean text to the pane width without wrapping" do
+    render_hinted_line("한글 1234", 10, ["\\d{4}"]).should eq("한글 a234 ")
+  end
+
+  it "pads the rendered line when a hint replaces a wide character" do
+    render_hinted_line("한글가나다", 11, ["한"]).should eq("a글가나다  ")
+  end
+
+  it "does not count combining accents as extra columns" do
+    render_hinted_line("e\u0301 1234", 10, ["\\d{4}"]).should eq("e\u0301 a234    ")
+  end
+
+  it "preserves padding for ASCII, emoji, and tab expansion" do
+    render_hinted_line("abc 1234", 12, ["\\d{4}"]).should eq("abc a234    ")
+    render_hinted_line("😀 1234", 10, ["\\d{4}"]).should eq("😀 a234   ")
+    render_hinted_line("a\t1234", 16, ["\\d{4}"]).should eq("a       a234    ")
+  end
+
   it "works in a grid of lines" do
     width = 100
     input = generate_lines

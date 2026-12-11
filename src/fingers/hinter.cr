@@ -3,6 +3,11 @@ require "./config"
 require "./match_formatter"
 require "./types"
 
+lib LibC
+  fun setlocale(category : Int32, locale : UInt8*) : UInt8*
+  fun wcwidth(character : Int32) : Int32
+end
+
 module Fingers
   struct Target
     property text : String
@@ -14,6 +19,12 @@ module Fingers
   end
 
   class Hinter
+    {% if flag?(:darwin) %}
+      LC_CTYPE = 2
+    {% else %}
+      LC_CTYPE = 0
+    {% end %}
+
     @formatter : Formatter
     @patterns : Array(String)
     @alphabet : Array(String)
@@ -31,7 +42,7 @@ module Fingers
       alphabet = Fingers.config.alphabet,
       huffman = Huffman.new,
       formatter = ::Fingers::MatchFormatter.new,
-      reuse_hints = false
+      reuse_hints = false,
     )
       @lines = input
       @width = width
@@ -44,6 +55,7 @@ module Fingers
       @patterns = patterns
       @alphabet = alphabet
       @reuse_hints = reuse_hints
+      LibC.setlocale(LC_CTYPE, "")
     end
 
     def run
@@ -79,15 +91,23 @@ module Fingers
     def process_line(line, line_index, ending)
       tab_positions = tab_positions_for(line)
       result = line.gsub(pattern) { |_m| replace($~, line_index) }
-      initial_length = result.size
       result = expand_tabs(result, tab_positions)
-      tab_correction = result.size - initial_length
 
       result = Fingers.config.backdrop_style + result
-      double_width_correction = ((line.bytesize - line.size) / 3).round.to_i
-      padding_amount = (width - line.size - double_width_correction - tab_correction)
+      padding_amount = width - display_width(result)
       padding = padding_amount > 0 ? " " * padding_amount : ""
       output.print(result + padding + ending)
+    end
+
+    private def display_width(text)
+      visible_width = 0
+
+      text.gsub(/\e\[[0-9;]*m/, "").each_char do |character|
+        character_width = LibC.wcwidth(character.ord)
+        visible_width += character_width if character_width > 0
+      end
+
+      visible_width
     end
 
     def pattern : Regex
@@ -116,7 +136,7 @@ module Fingers
 
       absolute_offset = {
         line_index,
-        match.begin(0) + (relative_capture_offset ? relative_capture_offset[0] : 0)
+        match.begin(0) + (relative_capture_offset ? relative_capture_offset[0] : 0),
       }
 
       hint = hint_for_text(captured_text)
