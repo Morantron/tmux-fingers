@@ -81,6 +81,8 @@ class Tmux
     property window_id : String
     property window_width : Int32
     property window_height : Int32
+    property pane_width : Int32
+    property pane_height : Int32
     property pane_id : String
     property pane_tty : String
   end
@@ -101,6 +103,8 @@ class Tmux
     window_id:     String,
     window_width:  Int32,
     window_height: Int32,
+    pane_width:    Int32,
+    pane_height:   Int32,
     pane_id:       String,
     pane_tty:      String,
   })
@@ -161,22 +165,32 @@ class Tmux
     Pane.from_json(output)
   end
 
-  def capture_pane(pane : Pane, join = true)
-    if pane.pane_in_mode && !pane.scroll_position.nil?
-      scroll_position = pane.scroll_position.not_nil!
-      start_line = -scroll_position.to_i
-      end_line = pane.pane_height.to_i - scroll_position.to_i - 1
+  def create_window_and_capture(pane : Pane, name, cmd, join = true)
+    new_pane_id = exec("new-window -c '\#{pane_current_path}' -P -d -n '#{name}' -F '\#{pane_id}' '#{cmd}'").chomp
 
-      exec("capture-pane #{join ? "-J" : ""} -p -t '#{pane.pane_id}' -S #{start_line} -E #{end_line}").chomp
-    else
-      exec("capture-pane #{join ? "-J" : ""} -p -t '#{pane.pane_id}'").chomp
+    capture = "capture-pane -p -t '#{pane.pane_id}'"
+    capture += " -J" if join
+    if pane.pane_in_mode && (scroll = pane.scroll_position)
+      capture += " -S #{-scroll} -E #{pane.pane_height - scroll - 1}"
     end
+
+    # Measure after window creation hooks have run, in the same call as capture-pane.
+    output = exec("display-message -p -t '#{new_pane_id}' -F '#{WINDOW_FORMAT}' \\; #{capture}")
+    info, contents = output.split('\n', 2)
+    window = Window.from_json(info)
+
+    # Account for borders so swapping panes won't resize the original application.
+    if window.pane_width != pane.pane_width || window.pane_height != pane.pane_height
+      width = pane.pane_width + (window.window_width - window.pane_width)
+      height = pane.pane_height + (window.window_height - window.pane_height)
+      resize_window(window.window_id, width, height)
+    end
+
+    {window: window, contents: contents.chomp.split('\n')}
   end
 
-  def create_window(name, cmd, _pane_width, _pane_height)
-    output = exec("new-window -c '\#{pane_current_path}' -P -d -n '#{name}' -F '#{WINDOW_FORMAT}' '#{cmd}'").chomp
-
-    Window.from_json(output)
+  def select_window(id)
+    exec("select-window -t #{id}")
   end
 
   def swap_panes(src_id, dst_id)
