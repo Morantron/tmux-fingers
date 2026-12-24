@@ -172,23 +172,14 @@ module Fingers::Commands
     end
 
     private def show_hints
-      # It is very important to resize the window at this point to match the
-      # dimensions of the target pane. Otherwise weird linejumping will occur
-      # when we have wrapped lines.
-      tmux.resize_window(
-        fingers_window.window_id,
-        target_pane.pane_width,
-        target_pane.pane_height,
-      ) if needs_resize?
+      view.render
 
-      # Swapping panes with -Z flag causes some issues with rendering panes
-      # with tabs or double width characters
+      # Even swap-pane -Z briefly unzooms the pane and can trigger a redraw.
+      # A zoomed pane fills the window, so we can show the hints directly.
       if target_pane.window_zoomed_flag
-        tmux.swap_panes(fingers_window.pane_id, target_pane.pane_id)
-        view.render
+        tmux.select_window(fingers_window.window_id)
       else
-        view.render
-        tmux.swap_panes(fingers_window.pane_id, target_pane.pane_id)
+        tmux.swap_panes(fingers_pane_id, target_pane.pane_id)
       end
     end
 
@@ -233,18 +224,11 @@ module Fingers::Commands
       tmux.select_pane(active_pane.pane_id)
     end
 
-    private def needs_resize?
-      pane_width = target_pane.pane_width.to_i
-      pane_contents.any? do |line|
-        line.bytesize > line.size || line.size > pane_width
-      end
-    end
-
     private def teardown
-      tmux.swap_panes(fingers_pane_id, target_pane.pane_id)
+      tmux.swap_panes(fingers_pane_id, target_pane.pane_id) unless target_pane.window_zoomed_flag
       tmux.kill_pane(fingers_pane_id)
 
-      restore_last_pane
+      restore_last_pane unless target_pane.window_zoomed_flag
       restore_last_key_table
       restore_options
     end
@@ -261,8 +245,12 @@ module Fingers::Commands
       @mode.not_nil!
     end
 
-    private getter fingers_window : Tmux::Window do
-      tmux.create_window("[fingers]", "cat", 80, 24)
+    private getter capture : NamedTuple(window: Tmux::Window, contents: Array(String)) do
+      tmux.create_window_and_capture(target_pane, "[fingers]", "cat", join: mode != "jump")
+    end
+
+    private def fingers_window
+      capture[:window]
     end
 
     private getter fingers_pane_id : String do
@@ -288,8 +276,8 @@ module Fingers::Commands
       )
     end
 
-    private getter pane_contents : Array(String) do
-      tmux.capture_pane(target_pane, join: mode != "jump").split("\n")
+    private def pane_contents
+      capture[:contents]
     end
 
     private getter view : View do
@@ -304,7 +292,7 @@ module Fingers::Commands
     end
 
     private getter tmux : Tmux do
-      Tmux.new("3.3a")
+      Tmux.new(Fingers.config.tmux_version)
     end
 
     private def should_notify?
