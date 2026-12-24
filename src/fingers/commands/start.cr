@@ -215,6 +215,7 @@ module Fingers::Commands
         match: state.result,
         original_pane: active_pane,
         offset: match ? match.not_nil!.offset : nil,
+        pane_contents: pane_contents,
         mode: mode,
         main_action: @main_action,
         ctrl_action: @ctrl_action,

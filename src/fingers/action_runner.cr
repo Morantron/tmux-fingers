@@ -10,6 +10,7 @@ module Fingers
       @hint : String,
       @original_pane : Tmux::Pane,
       @offset : Tuple(Int32, Int32) | Nil,
+      @pane_contents : Array(String),
       @mode : String,
       @main_action : String | Nil,
       @ctrl_action : String | Nil,
@@ -76,14 +77,40 @@ module Fingers
     end
 
     def jump
-      return nil if offset.nil?
+      return unless position = offset
 
-      `tmux copy-mode -t #{original_pane.pane_id}`
-      `tmux send-keys -t #{original_pane.pane_id} -X top-line`
-      `tmux send-keys -t #{original_pane.pane_id} -N #{offset.not_nil![0]} -X cursor-down`
-      `tmux send-keys -t #{original_pane.pane_id} -N #{offset.not_nil![1]} -X cursor-right`
+      row, column = position
+      pane_id = original_pane.pane_id
+      `tmux copy-mode -t #{pane_id}`
+      `tmux send-keys -t #{pane_id} -X top-line`
+
+      # Moving down from a blank line can follow line ends. A single
+      # character can have the same effect in vi mode.
+      first_row = (0...row).find { |i| @pane_contents[i].size > 1 } || row
+      if first_row > 0
+        `tmux send-keys -t #{pane_id} -N #{first_row} -X cursor-down`
+        reset_column(pane_id, @pane_contents[first_row])
+        row -= first_row
+      end
+
+      `tmux send-keys -t #{pane_id} -N #{row} -X cursor-down` if row > 0
+      `tmux send-keys -t #{pane_id} -N #{column} -X cursor-right` if column > 0
 
       nil
+    end
+
+    private def reset_column(pane_id, line)
+      column = `tmux display-message -p -t #{pane_id} '\#{copy_cursor_x}'`.chomp.to_i?
+      return if column == 0
+
+      # start-of-line can cross a wrap. Move left within the screen row
+      # when each column corresponds to one cursor step.
+      if column && line.ascii_only? && !line.includes?('\t')
+        `tmux send-keys -t #{pane_id} -N #{column} -X cursor-left`
+      elsif column || @pane_contents.first.empty?
+        # tmux 3.0 lacks copy_cursor_x and only sticks after a blank first row.
+        `tmux send-keys -t #{pane_id} -X start-of-line`
+      end
     end
 
     def paste
